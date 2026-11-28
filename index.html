@@ -1,0 +1,1323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Viewer</title>
+    <meta name="description" content="Open and compare PLY, STL, and OBJ files in your browser. Your files stay on your device.">
+    <style>
+        :root {
+            color-scheme: light;
+            --page: #f5f5f5;
+            --surface: #ffffff;
+            --muted-surface: #ededed;
+            --hover: #e5e5e5;
+            --text: #262626;
+            --muted: #666666;
+            --border: #d4d4d4;
+            --strong-border: #a3a3a3;
+            --range-track: #d4d4d4;
+            --range-thumb: #525252;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            height: 100dvh;
+            background: var(--page);
+            color: var(--text);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-size: 1rem;
+            overflow: hidden;
+        }
+        body.dark {
+            color-scheme: dark;
+            --page: #171717;
+            --surface: #202020;
+            --muted-surface: #2b2b2b;
+            --hover: #383838;
+            --text: #eeeeee;
+            --muted: #b3b3b3;
+            --border: #404040;
+            --strong-border: #737373;
+            --range-track: #525252;
+            --range-thumb: #d4d4d4;
+        }
+        button, input { font: inherit; }
+        #header {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 16px;
+            padding: 16px 20px;
+            background: var(--surface);
+            border-bottom: 1px solid var(--border);
+            flex-shrink: 0;
+        }
+        .brand { order: -1; margin: 0 auto 0 0; font-size: 1.25rem; font-weight: 600; white-space: nowrap; }
+        #controls { display: flex; flex-wrap: wrap; gap: 8px; }
+        .control-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 40px;
+            height: 40px;
+            padding: 9px;
+            flex-shrink: 0;
+            border: 1px solid var(--border);
+            border-radius: 6px;
+            background: var(--surface);
+            color: var(--text);
+            font-size: 0.875rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.15s, border-color 0.15s;
+        }
+        .control-btn:hover { background: var(--hover); border-color: var(--strong-border); }
+        .control-btn.off { color: var(--muted); }
+        .control-btn svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+        #drop-mode-toggle { padding: 4px; }
+        #drop-mode-toggle svg { width: 30px; flex-shrink: 0; }
+        .icon-definitions { position: absolute; width: 0; height: 0; overflow: hidden; }
+        #control-tooltip { position: fixed; z-index: 1000; max-width: min(290px, calc(100vw - 24px)); padding: 8px 11px; border-radius: 6px; background: var(--text); color: var(--surface); font-size: 0.875rem; line-height: 1.5; font-weight: 400; pointer-events: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
+        button:disabled { opacity: 0.5; cursor: default; }
+        button:focus-visible, [role="button"]:focus-visible, input:focus-visible {
+            outline: 2px solid var(--text);
+            outline-offset: 3px;
+        }
+        #settings-panel { position: fixed; z-index: 100; width: 300px; max-width: calc(100vw - 24px); padding: 18px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16); overflow-y: auto; overscroll-behavior: contain; }
+        .settings-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+        #settings-title { margin: 0; font-size: 1rem; font-weight: 600; }
+        #settings-close { width: 28px; height: 28px; padding: 4px; border: 0; }
+        #sliders { display: flex; flex-direction: column; gap: 18px; }
+        .slider-btn { display: flex; flex-direction: column; gap: 10px; min-width: 130px; font-size: 0.875rem; color: var(--muted); }
+        .slider-btn > span { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .val-input { width: 42px; padding: 2px 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 4px; color: var(--text); text-align: center; font-size: 0.875rem; appearance: textfield; }
+        .val-input::-webkit-inner-spin-button, .val-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+        input[type="range"] { appearance: none; -webkit-appearance: none; width: 100%; height: 4px; margin: 5px 0; background: var(--range-track); border-radius: 4px; cursor: pointer; accent-color: var(--range-thumb); }
+        input[type="range"]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--range-thumb); }
+        input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--range-thumb); }
+        #drop-zone { position: relative; padding: 16px; text-align: center; background: var(--surface); border-bottom: 1px dashed var(--strong-border); font-size: 0.875rem; color: var(--muted); cursor: pointer; flex-shrink: 0; }
+        #drop-zone:not(.empty) { display: none; }
+        #drop-zone.empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 0; margin: 24px; padding: 24px; border: 1px dashed var(--strong-border); border-radius: 12px; line-height: 1.6; overflow: auto; }
+        .drop-title { font-size: 1.5rem; color: var(--text); font-weight: 500; }
+        #drop-zone[aria-disabled="true"] { cursor: progress; }
+        #drop-zone.hover::after { content: attr(data-drop-label); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--hover); border: 2px solid var(--text); border-radius: inherit; color: var(--text); font-size: 1rem; font-weight: 500; pointer-events: none; }
+        body.new-panel-drop::after { content: attr(data-drop-label); position: fixed; top: var(--drop-top); right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.85); border: 2px solid var(--text); color: var(--text); font-size: 1.125rem; font-weight: 500; z-index: 50; pointer-events: none; }
+        body.dark.new-panel-drop::after { background: rgba(32, 32, 32, 0.85); }
+        #status { margin: 0; padding: 10px 20px; font-size: 0.875rem; line-height: 1.5; color: var(--muted); flex-shrink: 0; }
+        #status:empty { display: none; }
+        #status.error { background: var(--muted-surface); color: var(--text); border-left: 3px solid var(--strong-border); }
+        #viewers { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); grid-auto-rows: minmax(320px, 1fr); flex: 1; width: 100%; min-height: 0; overflow: auto; }
+        .viewer { min-width: 0; min-height: 0; position: relative; overflow: hidden; border-left: 1px solid var(--border); }
+        .viewer:first-child { border-left: 0; }
+        .viewer canvas { position: absolute; top: 0; left: 0; touch-action: none; }
+        .label { position: absolute; top: 15px; left: 15px; max-width: calc(100% - 30px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: rgba(32, 32, 32, 0.8); color: #eeeeee; padding: 7px 12px; border-radius: 5px; pointer-events: none; font-size: 0.875rem; z-index: 10; }
+        .file-list { position: absolute; bottom: 15px; left: 15px; max-width: calc(100% - 30px); max-height: 40%; overflow: auto; background: rgba(32, 32, 32, 0.8); color: #eeeeee; padding: 10px 12px; border-radius: 6px; font-size: 0.875rem; z-index: 20; --range-track: #737373; --range-thumb: #eeeeee; }
+        .file-item { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+        .file-item:last-child { margin-bottom: 0; }
+        .file-name { flex: 1; min-width: 0; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        input.file-slider { width: 70px; flex-shrink: 0; }
+        .icon-toggle { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 2px; border: 0; background: transparent; color: #eeeeee; cursor: pointer; flex-shrink: 0; }
+        .icon-toggle:hover { background: rgba(255, 255, 255, 0.12); border-radius: 4px; }
+        .icon-toggle.off { color: #a3a3a3; }
+        .file-list button:focus-visible, .file-list input:focus-visible { outline-color: #eeeeee; }
+        .viewer.drop-hover::after { content: 'Overlay in this panel'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(32, 32, 32, 0.6); border: 2px solid #eeeeee; color: #ffffff; font-size: 1.125rem; font-weight: 500; z-index: 30; pointer-events: none; }
+        @media (max-width: 700px) {
+            #header { padding: 12px; gap: 12px; }
+            .brand { width: 100%; text-align: center; }
+            #controls { justify-content: center; width: 100%; gap: 6px; }
+            .control-btn { width: 44px; height: 44px; padding: 11px; }
+            #settings-close { width: 32px; height: 32px; padding: 6px; }
+            #drop-zone { padding: 12px; }
+            #drop-zone.empty { margin: 12px; padding: 20px; }
+            .drop-title { font-size: 1.25rem; }
+            #status { padding: 10px 12px; }
+            #viewers { grid-template-columns: minmax(0, 1fr); }
+        }
+    </style>
+    <script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js"}}</script>
+</head>
+<body>
+    <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+        <symbol id="icon-reset" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2.6 8.4M3 4v6h6"/></symbol>
+        <symbol id="icon-side-by-side" viewBox="0 0 36 24"><rect x="3" y="6" width="12" height="12" rx="1"/><rect x="21" y="6" width="12" height="12" rx="1"/></symbol>
+        <symbol id="icon-overlay" viewBox="0 0 36 24"><rect x="9" y="3" width="12" height="12" rx="1"/><rect x="15" y="9" width="12" height="12" rx="1"/></symbol>
+        <symbol id="icon-sync" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 15.4-6.4L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.4 6.4L3 16M8 16H3v5"/></symbol>
+        <symbol id="icon-unsync" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 .7-3.5M6.3 5a9 9 0 0 1 12.1.6L21 8M21 3v5h-5M21 12a9 9 0 0 1-.7 3.5M17.7 19a9 9 0 0 1-12.1-.6L3 16M8 16H3v5M3 3l18 18"/></symbol>
+        <symbol id="icon-perspective" viewBox="0 0 24 24"><path d="m12 3 9 5v8l-9 5-9-5V8l9-5ZM3 8l9 5 9-5M12 13v8"/></symbol>
+        <symbol id="icon-orthographic" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M8 4v16M4 8h16"/></symbol>
+        <symbol id="icon-vertex" viewBox="0 0 24 24">
+            <path d="m3 20 9-6 9 6" opacity="0.6"/>
+            <path d="M12 14V4m-2.5 2.5L12 4l2.5 2.5"/>
+            <circle cx="12" cy="14" r="1.6" fill="currentColor" stroke="none"/>
+        </symbol>
+        <symbol id="icon-face" viewBox="0 0 24 24">
+            <path d="m3 20 9-6 9 6" opacity="0.6"/>
+            <path d="m7.5 17-4-6M3 14l.5-3 3 .7M16.5 17l4-6m-3 .7 3-.7.5 3"/>
+        </symbol>
+        <symbol id="icon-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></symbol>
+        <symbol id="icon-dark" viewBox="0 0 24 24"><path d="M20.9 13A9 9 0 0 1 11 3.1 9 9 0 1 0 20.9 13Z"/></symbol>
+        <symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h5M13 7h7M4 17h9M17 17h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></symbol>
+        <symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    </svg>
+    <div id="header">
+        <div id="controls" role="group" aria-label="Viewer controls">
+            <button id="reset-btn" class="control-btn" aria-label="Reset viewer" data-tooltip="Reset viewer · Clear all models"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-reset"/></svg></button>
+            <button id="drop-mode-toggle" class="control-btn" aria-label="Overlay drop mode" aria-pressed="false" data-mode="side-by-side" data-tooltip="Split · Click for Overlay mode"><svg viewBox="0 0 36 24" aria-hidden="true" focusable="false"><use href="#icon-side-by-side"/></svg></button>
+            <button id="sync-toggle" class="control-btn" aria-label="Sync views" aria-pressed="true" data-tooltip="Sync on · Click to unlink views"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-sync"/></svg></button>
+            <button id="projection-toggle" class="control-btn" aria-label="Orthographic view" aria-pressed="false" data-tooltip="Perspective · Click for orthographic view"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-perspective"/></svg></button>
+            <button id="normals-toggle" class="control-btn" aria-label="Face normals and flat shading" aria-pressed="false" data-tooltip="Vertex normals (Smooth) · Click for Face normals (Flat)"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-vertex"/></svg></button>
+            <button id="bg-toggle" class="control-btn" aria-label="Dark mode" aria-pressed="false" data-tooltip="Light mode · Click for dark mode"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-light"/></svg></button>
+            <button id="settings-toggle" class="control-btn" aria-label="Appearance settings" aria-haspopup="dialog" aria-expanded="false" aria-controls="settings-panel" data-tooltip="Appearance settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-settings"/></svg></button>
+        </div>
+        <h1 class="brand">3D Viewer</h1>
+    </div>
+    <section id="settings-panel" role="dialog" aria-modal="false" aria-labelledby="settings-title" tabindex="-1" hidden>
+        <div class="settings-heading">
+            <h2 id="settings-title">Appearance</h2>
+            <button id="settings-close" class="control-btn" aria-label="Close settings" title="Close settings"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-close"/></svg></button>
+        </div>
+        <div id="sliders">
+            <div class="slider-btn"><span>Roughness <input type="number" class="val-input" id="val-roughness" min="0" max="1" step="0.05" value="0.6"></span><input type="range" id="sl-roughness" min="0" max="1" step="0.05" value="0.6"></div>
+            <div class="slider-btn"><span>Metalness <input type="number" class="val-input" id="val-metalness" min="0" max="1" step="0.05" value="0"></span><input type="range" id="sl-metalness" min="0" max="1" step="0.05" value="0"></div>
+            <div class="slider-btn"><span>Clearcoat <input type="number" class="val-input" id="val-clearcoat" min="0" max="1" step="0.05" value="0.3"></span><input type="range" id="sl-clearcoat" min="0" max="1" step="0.05" value="0.3"></div>
+            <div class="slider-btn"><span>Ambient <input type="number" class="val-input" id="val-ambient" min="0" max="5" step="0.05" value="2"></span><input type="range" id="sl-ambient" min="0" max="5" step="0.05" value="2"></div>
+            <div class="slider-btn"><span>Directional <input type="number" class="val-input" id="val-directional" min="0" max="5" step="0.05" value="2"></span><input type="range" id="sl-directional" min="0" max="5" step="0.05" value="2"></div>
+        </div>
+    </section>
+
+    <input id="file-input" type="file" accept=".ply,.stl,.obj" multiple hidden>
+    <div id="drop-zone" class="empty" role="button" tabindex="0" aria-label="Choose PLY, STL, or OBJ files to open in new panels" aria-disabled="false" data-drop-label="Open in new panels">
+        <div class="drop-title">Click to open or drop files here</div>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+    <div id="viewers" style="display:none"></div>
+    <div id="control-tooltip" role="tooltip" hidden></div>
+    <noscript>Enable JavaScript in your browser to use the 3D viewer.</noscript>
+
+    <script type="module">
+        import * as THREE from './vendor/three/build/three.module.js';
+        import { PLYLoader } from './vendor/three/examples/jsm/loaders/PLYLoader.js';
+        import { OBJLoader } from './vendor/three/examples/jsm/loaders/OBJLoader.js';
+        import { STLLoader } from './vendor/three/examples/jsm/loaders/STLLoader.js';
+        import { OrbitControls } from './vendor/three/examples/jsm/controls/OrbitControls.js';
+        import { VertexNormalsHelper } from './vendor/three/examples/jsm/helpers/VertexNormalsHelper.js';
+
+        // ── Constants ──────────────────────────────────────────────
+        const SUPPORTED_EXTS = ['ply', 'stl', 'obj'];
+        const DROP_ZONE_EMPTY_HTML = document.getElementById('drop-zone').innerHTML;
+        const PALETTE = [0xb8b8b8, 0x8c8c8c, 0x666666, 0xd4d4d4, 0x494949];
+        const CAMERA_FOV = 50, CAMERA_NEAR = 0.1, CAMERA_FAR = 500;
+        const CAMERA_TAN_HALF_FOV = Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV) / 2);
+
+        // ── SVG Icons ──────────────────────────────────────────────
+        const svgEyeOpen = `
+            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+        `;
+        const svgEyeClosed = `
+            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+                <line x1="1" y1="1" x2="23" y2="23"></line>
+            </svg>
+        `;
+        const svgWire = `
+            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="m12 3 9 5v8l-9 5-9-5V8l9-5ZM3 8l9 5 9-5M12 13v8"></path>
+                <path d="M12 3v10M3 8l9 13 9-13" stroke-width="1.3"></path>
+            </svg>
+        `;
+        const svgNormal = `
+            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="16" r="2"></circle>
+                <line x1="12" y1="14" x2="12" y2="4"></line>
+                <polyline points="9 7 12 4 15 7"></polyline>
+            </svg>
+        `;
+
+        // ── Global State ───────────────────────────────────────────
+        let isSyncEnabled = true;
+        let isDarkBg = false;
+        let isOrthographic = false;
+        let normalMode = 'vertex';
+        let dropMode = 'side-by-side';
+        let syncingFrom = -1;
+        let lastActiveIndex = 0;
+        let dragTimer;
+        let panels = [];   // [{ viewerDiv, fileListDiv, scene, camera, renderer, controls, group, ambientLight, dirLight, fileCount }]
+        let allMeshes = [];
+        let isLoading = false;
+        // Keep the current controls authoritative for existing and newly loaded models.
+        const appearanceSettings = Object.fromEntries(
+            ['roughness', 'metalness', 'clearcoat', 'ambient', 'directional'].map(name =>
+                [name, Number(document.getElementById(`val-${name}`).value)]
+            )
+        );
+
+        const syncToggleBtn = document.getElementById('sync-toggle');
+        const resetBtn = document.getElementById('reset-btn');
+        const dropModeBtn = document.getElementById('drop-mode-toggle');
+        const bgToggleBtn = document.getElementById('bg-toggle');
+        const projectionToggleBtn = document.getElementById('projection-toggle');
+        const normalsToggleBtn = document.getElementById('normals-toggle');
+        const settingsToggleBtn = document.getElementById('settings-toggle');
+        const settingsPanel = document.getElementById('settings-panel');
+        const settingsCloseBtn = document.getElementById('settings-close');
+        const viewersContainer = document.getElementById('viewers');
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const status = document.getElementById('status');
+        const controlTooltip = document.getElementById('control-tooltip');
+        let tooltipButton = null;
+        let tooltipKeyboardFocus = false;
+
+        function hideControlTooltip() {
+            tooltipButton?.removeAttribute('aria-describedby');
+            tooltipButton = null;
+            controlTooltip.hidden = true;
+        }
+
+        function showControlTooltip(button) {
+            hideControlTooltip();
+            if (!document.hasFocus() || document.hidden || button.disabled) return;
+            if (button === settingsToggleBtn && !settingsPanel.hidden) return;
+            tooltipButton = button;
+            controlTooltip.textContent = button.dataset.tooltip;
+            controlTooltip.hidden = false;
+            button.setAttribute('aria-describedby', 'control-tooltip');
+            const bounds = button.getBoundingClientRect();
+            const x = bounds.left + (bounds.width - controlTooltip.offsetWidth) / 2;
+            controlTooltip.style.left = `${Math.max(12, Math.min(x, window.innerWidth - controlTooltip.offsetWidth - 12))}px`;
+            controlTooltip.style.top = `${Math.min(bounds.bottom + 8, window.innerHeight - controlTooltip.offsetHeight - 12)}px`;
+        }
+
+        function updateControlIcon(button, icon, tooltip) {
+            button.querySelector('use').setAttribute('href', `#icon-${icon}`);
+            button.dataset.tooltip = tooltip;
+            if (tooltipButton === button) showControlTooltip(button);
+        }
+
+        function resetTooltipInteraction() {
+            tooltipKeyboardFocus = false;
+            hideControlTooltip();
+        }
+
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Tab' && !event.altKey && !event.ctrlKey && !event.metaKey) tooltipKeyboardFocus = true;
+        }, true);
+        document.addEventListener('pointerdown', resetTooltipInteraction, true);
+        document.querySelectorAll('#controls .control-btn').forEach(button => {
+            // A restored window focus or stale hover must not reopen a tooltip.
+            button.addEventListener('pointermove', event => {
+                if (event.pointerType !== 'touch' && (event.movementX || event.movementY) && tooltipButton !== button) showControlTooltip(button);
+            });
+            button.addEventListener('focus', () => {
+                if (tooltipKeyboardFocus && button.matches(':focus-visible')) showControlTooltip(button);
+            });
+            button.addEventListener('pointerleave', () => {
+                if (tooltipButton === button && !(tooltipKeyboardFocus && button.matches(':focus-visible'))) hideControlTooltip();
+            });
+            button.addEventListener('blur', () => { if (tooltipButton === button) hideControlTooltip(); });
+            button.addEventListener('keydown', event => {
+                if (event.key === 'Escape') hideControlTooltip();
+            });
+        });
+        window.addEventListener('resize', hideControlTooltip);
+        window.addEventListener('blur', resetTooltipInteraction);
+        window.addEventListener('focus', resetTooltipInteraction);
+        document.addEventListener('visibilitychange', resetTooltipInteraction);
+
+        function positionSettingsPanel() {
+            if (settingsPanel.hidden) return;
+            const viewport = window.visualViewport;
+            const leftEdge = (viewport?.offsetLeft || 0) + 12;
+            const topEdge = (viewport?.offsetTop || 0) + 12;
+            const rightEdge = leftEdge + (viewport?.width || window.innerWidth) - 24;
+            const bottomEdge = topEdge + (viewport?.height || window.innerHeight) - 24;
+            const buttonBounds = settingsToggleBtn.getBoundingClientRect();
+            settingsPanel.style.maxWidth = `${Math.max(0, rightEdge - leftEdge)}px`;
+            const top = Math.max(topEdge, Math.min(buttonBounds.bottom + 8, bottomEdge - 96));
+            settingsPanel.style.left = `${Math.max(leftEdge, Math.min(buttonBounds.right - settingsPanel.offsetWidth, rightEdge - settingsPanel.offsetWidth))}px`;
+            settingsPanel.style.top = `${top}px`;
+            settingsPanel.style.maxHeight = `${Math.max(0, bottomEdge - top)}px`;
+        }
+
+        function setSettingsOpen(open) {
+            const restoreFocus = !open && settingsPanel.contains(document.activeElement);
+            settingsPanel.hidden = !open;
+            settingsToggleBtn.setAttribute('aria-expanded', String(open));
+            if (open) {
+                positionSettingsPanel();
+                settingsPanel.focus({ preventScroll: true });
+            } else if (restoreFocus) {
+                settingsToggleBtn.focus({ preventScroll: true });
+            }
+            hideControlTooltip();
+        }
+
+        settingsToggleBtn.addEventListener('click', () => setSettingsOpen(settingsPanel.hidden));
+        settingsCloseBtn.addEventListener('click', () => setSettingsOpen(false));
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && !settingsPanel.hidden) {
+                setSettingsOpen(false);
+                event.preventDefault();
+            }
+        });
+        // Keep settings open while the user rotates, pans, or zooms the model.
+        window.addEventListener('resize', positionSettingsPanel);
+        window.visualViewport?.addEventListener('resize', positionSettingsPanel);
+        window.visualViewport?.addEventListener('scroll', positionSettingsPanel);
+
+        function showStatus(message, error = false) {
+            status.textContent = message;
+            status.classList.toggle('error', error);
+        }
+
+        async function runImport(action) {
+            if (isLoading) return;
+            isLoading = true;
+            resetBtn.disabled = true;
+            dropModeBtn.disabled = true;
+            projectionToggleBtn.disabled = true;
+            normalsToggleBtn.disabled = true;
+            dropZone.setAttribute('aria-disabled', 'true');
+            viewersContainer.setAttribute('aria-busy', 'true');
+            showStatus('Reading files…');
+            try {
+                await action();
+                if (!status.classList.contains('error')) showStatus('');
+            } catch (error) {
+                console.error(error);
+                showStatus(error.message || 'Unable to open the file. Please try another file.', true);
+            } finally {
+                isLoading = false;
+                resetBtn.disabled = false;
+                dropModeBtn.disabled = false;
+                projectionToggleBtn.disabled = false;
+                normalsToggleBtn.disabled = false;
+                dropZone.setAttribute('aria-disabled', 'false');
+                viewersContainer.setAttribute('aria-busy', 'false');
+                restoreDropZoneIdle();
+                fileInput.value = '';
+            }
+        }
+
+        dropZone.addEventListener('click', () => { if (!isLoading) fileInput.click(); });
+        dropZone.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                if (!isLoading) fileInput.click();
+            }
+        });
+        fileInput.addEventListener('change', () => {
+            const files = Array.from(fileInput.files).filter(file => isSupportedFile(file.name));
+            runImport(() => importFiles(files));
+        });
+
+        // ── Utility Functions ──────────────────────────────────────
+        function isSupportedFile(name) {
+            return SUPPORTED_EXTS.includes(name.split('.').pop().toLowerCase());
+        }
+
+        function getExt(name) {
+            return name.split('.').pop().toLowerCase();
+        }
+
+        async function collectFilesFromDrop(dataTransferItems) {
+            const directoryEntries = [];
+            const looseEntries = [];
+
+            for (let i = 0; i < dataTransferItems.length; i++) {
+                const item = dataTransferItems[i];
+                if (item.kind === 'file') {
+                    const entry = item.webkitGetAsEntry?.();
+                    if (entry && entry.isDirectory) {
+                        directoryEntries.push(entry);
+                    } else if (entry && entry.isFile) {
+                        looseEntries.push(entry);
+                    } else {
+                        const file = item.getAsFile();
+                        if (file) looseEntries.push({ file: resolve => resolve(file) });
+                    }
+                }
+            }
+
+            const looseFiles = [];
+            for (const entry of looseEntries) {
+                const f = await new Promise((resolve, reject) => {
+                    entry.file(file => resolve(isSupportedFile(file.name) ? file : null), reject);
+                });
+                if (f) looseFiles.push(f);
+            }
+
+            const dirGroups = [];
+            for (const entry of directoryEntries) {
+                const files = await readDirectory(entry);
+                if (files.length > 0) {
+                    files.sort((a, b) => a.name.localeCompare(b.name));
+                    dirGroups.push({ name: entry.name, files });
+                }
+            }
+
+            return { looseFiles, dirGroups };
+        }
+
+        async function readDirectory(entry) {
+            if (entry.isFile) {
+                return new Promise((resolve, reject) => {
+                    entry.file(file => resolve(isSupportedFile(file.name) ? [file] : []), reject);
+                });
+            } else if (entry.isDirectory) {
+                const reader = entry.createReader();
+                let allEntries = [];
+                // readEntries() may not return all entries at once; loop until empty
+                await new Promise((resolve, reject) => {
+                    (function readBatch() {
+                        reader.readEntries(async (batch) => {
+                            if (batch.length === 0) { resolve(); return; }
+                            allEntries = allEntries.concat(Array.from(batch));
+                            readBatch();
+                        }, reject);
+                    })();
+                });
+                let files = [];
+                for (const e of allEntries) {
+                    files = files.concat(await readDirectory(e));
+                }
+                return files;
+            }
+            return [];
+        }
+
+        // ── Render & Animation ─────────────────────────────────────
+        function renderAll() {
+            for (const p of panels) {
+                p.renderer.render(p.scene, p.camera);
+            }
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const active = panels[lastActiveIndex];
+            if (active) active.controls.update();
+            renderAll();
+        }
+        animate();
+
+        function resizePanel(p) {
+            const w = p.viewerDiv.clientWidth || 1;
+            const h = p.viewerDiv.clientHeight || 1;
+            p.renderer.setSize(w, h);
+            if (p.camera.isOrthographicCamera) {
+                setOrthographicFrustum(p.camera, (p.camera.top - p.camera.bottom) / 2, w / h);
+            } else {
+                p.camera.aspect = w / h;
+            }
+            p.camera.updateProjectionMatrix();
+        }
+
+        function resizeAllPanels() {
+            for (const p of panels) resizePanel(p);
+            renderAll();
+        }
+
+        const viewerResizeObserver = new ResizeObserver(() => {
+            resizeAllPanels();
+        });
+
+        // ── Camera Projection ──────────────────────────────────────
+        function createCamera(aspect) {
+            return isOrthographic
+                ? new THREE.OrthographicCamera(-aspect, aspect, 1, -1, CAMERA_NEAR, CAMERA_FAR)
+                : new THREE.PerspectiveCamera(CAMERA_FOV, aspect, CAMERA_NEAR, CAMERA_FAR);
+        }
+
+        function setOrthographicFrustum(camera, halfHeight, aspect) {
+            camera.left = -halfHeight * aspect;
+            camera.right = halfHeight * aspect;
+            camera.top = halfHeight;
+            camera.bottom = -halfHeight;
+        }
+
+        function updateZoomLimits(camera, controls) {
+            if (!camera.isOrthographicCamera) return;
+            const distanceAtZoomOne = (camera.top - camera.bottom) / (2 * CAMERA_TAN_HALF_FOV);
+            controls.minZoom = distanceAtZoomOne / controls.maxDistance;
+            controls.maxZoom = controls.minDistance > 0 ? distanceAtZoomOne / controls.minDistance : Infinity;
+        }
+
+        function switchPanelProjection(panel) {
+            const previous = panel.camera;
+            const { controls } = panel;
+            const aspect = (panel.viewerDiv.clientWidth || 1) / (panel.viewerDiv.clientHeight || 1);
+            const next = createCamera(aspect);
+            next.position.copy(previous.position);
+            next.quaternion.copy(previous.quaternion);
+            next.up.copy(previous.up);
+            next.near = previous.near;
+            next.far = previous.far;
+
+            // Match the visible height at the orbit target, including the current zoom.
+            if (next.isOrthographicCamera) {
+                const distance = previous.position.distanceTo(controls.target);
+                const halfHeight = distance * CAMERA_TAN_HALF_FOV / previous.zoom;
+                setOrthographicFrustum(next, halfHeight, aspect);
+            } else {
+                const halfHeight = (previous.top - previous.bottom) / (2 * previous.zoom);
+                const distance = halfHeight / CAMERA_TAN_HALF_FOV;
+                const direction = previous.position.clone().sub(controls.target).normalize();
+                next.position.copy(controls.target).addScaledVector(direction, distance);
+            }
+
+            next.updateProjectionMatrix();
+            panel.scene.remove(previous);
+            next.add(panel.dirLight);
+            panel.scene.add(next);
+            panel.camera = next;
+            controls.object = next;
+            updateZoomLimits(next, controls);
+            controls.update();
+        }
+
+        // ── Material Helpers ───────────────────────────────────────
+        function makeMaterial(colorHex, useVertexColors = false) {
+            return new THREE.MeshPhysicalMaterial({
+                color: colorHex,
+                vertexColors: useVertexColors,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 1.0,
+                wireframe: false,
+                flatShading: normalMode === 'face',
+                roughness: appearanceSettings.roughness,
+                metalness: appearanceSettings.metalness,
+                clearcoat: appearanceSettings.clearcoat,
+                clearcoatRoughness: 0.2
+            });
+        }
+
+        function makePointMaterial(colorHex, useVertexColors = false) {
+            return new THREE.PointsMaterial({
+                color: colorHex,
+                vertexColors: useVertexColors,
+                size: 3,
+                sizeAttenuation: false,
+                transparent: true,
+                opacity: 1.0
+            });
+        }
+
+        function setMaterialRecursive(object, material) {
+            object.traverse((child) => {
+                if (child.isMesh) {
+                    child.material = material;
+                    child.castShadow = false;
+                    child.receiveShadow = false;
+                }
+            });
+        }
+
+        function setOpacityRecursive(object, opacity) {
+            object.traverse((child) => {
+                if (child.isMesh && child.material) {
+                    child.material.opacity = opacity;
+                    child.material.transparent = opacity < 1.0;
+                    child.material.depthWrite = opacity >= 1.0;
+                    child.material.needsUpdate = true;
+                }
+            });
+        }
+
+        function updateAllMaterials(prop, value) {
+            for (const mesh of allMeshes) {
+                mesh.material[prop] = value;
+                mesh.material.needsUpdate = true;
+            }
+        }
+
+        // ── Normal Shading and Display ─────────────────────────────
+        function ensureVertexNormals(geometry) {
+            const normals = geometry.getAttribute('normal');
+            const positions = geometry.getAttribute('position');
+            if (!normals || normals.count !== positions.count || !normals.array.every(Number.isFinite) || !normals.array.some(value => value !== 0)) {
+                geometry.computeVertexNormals();
+            }
+        }
+
+        function createFaceNormalsHelper(mesh, size, color) {
+            const source = mesh.geometry;
+            const positions = source.getAttribute('position');
+            const indices = source.index;
+            const faceCount = Math.floor((indices ? indices.count : positions.count) / 3);
+            const geometry = new THREE.BufferGeometry();
+            const lines = new THREE.Float32BufferAttribute(faceCount * 6, 3);
+            geometry.setAttribute('position', lines);
+            const helper = new THREE.LineSegments(geometry, new THREE.LineBasicMaterial({ color, toneMapped: false }));
+            helper.type = 'FaceNormalsHelper';
+            helper.matrixAutoUpdate = false;
+            const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+            const center = new THREE.Vector3(), end = new THREE.Vector3(), edge = new THREE.Vector3();
+            helper.update = () => {
+                mesh.updateWorldMatrix(true, false);
+                for (let face = 0; face < faceCount; face++) {
+                    const offset = face * 3;
+                    a.fromBufferAttribute(positions, indices ? indices.getX(offset) : offset).applyMatrix4(mesh.matrixWorld);
+                    b.fromBufferAttribute(positions, indices ? indices.getX(offset + 1) : offset + 1).applyMatrix4(mesh.matrixWorld);
+                    c.fromBufferAttribute(positions, indices ? indices.getX(offset + 2) : offset + 2).applyMatrix4(mesh.matrixWorld);
+                    center.copy(a).add(b).add(c).multiplyScalar(1 / 3);
+                    end.subVectors(b, a).cross(edge.subVectors(c, a)).normalize().multiplyScalar(size).add(center);
+                    lines.setXYZ(face * 2, center.x, center.y, center.z);
+                    lines.setXYZ(face * 2 + 1, end.x, end.y, end.z);
+                }
+                lines.needsUpdate = true;
+            };
+            helper.update();
+            return helper;
+        }
+
+        function refreshNormalOverlay(overlay) {
+            if (overlay.mode !== normalMode) {
+                for (const helper of overlay.helpers) {
+                    overlay.scene.remove(helper);
+                    helper.geometry.dispose();
+                    helper.material.dispose();
+                }
+                overlay.helpers = [];
+                overlay.mode = normalMode;
+            }
+            const show = overlay.visible && overlay.object.visible;
+            if (show && overlay.helpers.length === 0) {
+                overlay.object.updateWorldMatrix(true, true);
+                const extent = new THREE.Box3().setFromObject(overlay.object).getSize(new THREE.Vector3()).length();
+                const size = (extent || 1) * 0.025;
+                const color = isDarkBg ? 0xcccccc : 0x555555;
+                for (const mesh of overlay.meshes) {
+                    const helper = normalMode === 'face'
+                        ? createFaceNormalsHelper(mesh, size, color)
+                        : new VertexNormalsHelper(mesh, size, color);
+                    helper.material.transparent = true;
+                    helper.material.opacity = 0.75;
+                    // Helpers store world coordinates and are updated when an overlay recenters the model.
+                    helper.frustumCulled = false;
+                    overlay.scene.add(helper);
+                    overlay.helpers.push(helper);
+                }
+            }
+            overlay.object.updateWorldMatrix(true, true);
+            for (const helper of overlay.helpers) {
+                helper.visible = show;
+                if (show) helper.update();
+            }
+            const button = overlay.button;
+            button.classList.toggle('off', !overlay.visible);
+            button.setAttribute('aria-pressed', String(overlay.visible));
+            button.title = `${overlay.visible ? 'Hide' : 'Show'} ${normalMode} normals`;
+            button.setAttribute('aria-label', button.title);
+        }
+
+        // ── 3D Object Parsing ──────────────────────────────────────
+        function load3DObject(ext, rawData) {
+            if (ext === 'obj') {
+                const object = new OBJLoader().parse(rawData);
+                let meshCount = 0;
+                object.traverse(child => {
+                    if (child.isMesh) { validateGeometry(child.geometry); ensureVertexNormals(child.geometry); meshCount++; }
+                });
+                if (!meshCount) throw new Error('This OBJ file has no mesh faces to display.');
+                return { object, useVertexColors: false, isPointCloud: false };
+            }
+
+            let hasFaces = false;
+            if (ext === 'ply') {
+                const header = new TextDecoder().decode(new Uint8Array(rawData, 0, Math.min(rawData.byteLength, 1024 * 1024))).split('end_header')[0];
+                if (!/^ply\r?\n/.test(header) || !/\nformat (ascii|binary_little_endian|binary_big_endian) 1\.0\r?\n/.test(header)) {
+                    throw new Error('This is not a valid PLY file.');
+                }
+                hasFaces = Number(header.match(/\nelement face (\d+)/)?.[1] || 0) > 0;
+            }
+            const geometry = ext === 'stl' ? new STLLoader().parse(rawData) : new PLYLoader().parse(rawData);
+            validateGeometry(geometry);
+            const useVertexColors = geometry.hasAttribute('color');
+            const isPointCloud = ext === 'ply' && !hasFaces;
+
+            if (isPointCloud) {
+                return { object: new THREE.Points(geometry, null), useVertexColors, isPointCloud: true };
+            }
+            ensureVertexNormals(geometry);
+            return { object: new THREE.Mesh(geometry, null), useVertexColors, isPointCloud: false };
+        }
+
+        function validateGeometry(geometry) {
+            const positions = geometry.getAttribute('position');
+            if (!positions?.count || !positions.array.every(Number.isFinite)) {
+                geometry.dispose();
+                throw new Error('The file has no valid coordinates or may be corrupted.');
+            }
+            if (geometry.index && !geometry.index.array.every(index => index < positions.count)) {
+                geometry.dispose();
+                throw new Error('The file contains invalid face indices.');
+            }
+        }
+
+        // ── Header Controls ────────────────────────────────────────
+        normalsToggleBtn.addEventListener('click', () => {
+            normalMode = normalMode === 'vertex' ? 'face' : 'vertex';
+            const faceMode = normalMode === 'face';
+            updateControlIcon(normalsToggleBtn, normalMode, faceMode ? 'Face normals (Flat) · Click for Vertex normals (Smooth)' : 'Vertex normals (Smooth) · Click for Face normals (Flat)');
+            normalsToggleBtn.setAttribute('aria-pressed', String(faceMode));
+            updateAllMaterials('flatShading', faceMode);
+            for (const panel of panels) {
+                for (const overlay of panel.normalOverlays) refreshNormalOverlay(overlay);
+            }
+            renderAll();
+        });
+
+        projectionToggleBtn.addEventListener('click', () => {
+            isOrthographic = !isOrthographic;
+            updateControlIcon(projectionToggleBtn, isOrthographic ? 'orthographic' : 'perspective', isOrthographic ? 'Orthographic · Click for perspective view' : 'Perspective · Click for orthographic view');
+            projectionToggleBtn.setAttribute('aria-pressed', String(isOrthographic));
+            const previousSync = syncingFrom;
+            syncingFrom = -2;
+            try {
+                for (const panel of panels) switchPanelProjection(panel);
+            } finally {
+                syncingFrom = previousSync;
+            }
+            renderAll();
+        });
+
+        bgToggleBtn.addEventListener('click', () => {
+            isDarkBg = !isDarkBg;
+            document.body.classList.toggle('dark', isDarkBg);
+            updateControlIcon(bgToggleBtn, isDarkBg ? 'dark' : 'light', isDarkBg ? 'Dark mode · Click for light mode' : 'Light mode · Click for dark mode');
+            bgToggleBtn.setAttribute('aria-pressed', String(isDarkBg));
+            const sceneBg = isDarkBg ? 0x171717 : 0xffffff;
+            for (const panel of panels) {
+                panel.scene.background = new THREE.Color(sceneBg);
+                for (const overlay of panel.normalOverlays) {
+                    for (const helper of overlay.helpers) helper.material.color.setHex(isDarkBg ? 0xcccccc : 0x555555);
+                }
+            }
+            renderAll();
+        });
+
+        syncToggleBtn.addEventListener('click', () => {
+            isSyncEnabled = !isSyncEnabled;
+            updateControlIcon(syncToggleBtn, isSyncEnabled ? 'sync' : 'unsync', isSyncEnabled ? 'Sync on · Click to unlink views' : 'Sync off · Click to link views');
+            syncToggleBtn.classList.toggle('off', !isSyncEnabled);
+            syncToggleBtn.setAttribute('aria-pressed', String(isSyncEnabled));
+        });
+
+        resetBtn.addEventListener('click', () => {
+            for (const p of panels) {
+                p.scene.traverse((child) => {
+                    if (child.geometry) child.geometry.dispose();
+                    if (child.material) {
+                        if (child.material.map) child.material.map.dispose();
+                        child.material.dispose();
+                    }
+                });
+                viewerResizeObserver.unobserve(p.viewerDiv);
+                p.renderer.dispose();
+                p.renderer.forceContextLoss();
+                p.controls.dispose();
+            }
+            lastActiveIndex = 0;
+            showStatus('');
+            viewersContainer.innerHTML = '';
+            viewersContainer.style.display = 'none';
+            panels = [];
+            allMeshes = [];
+            dropZone.classList.add('empty');
+            dropZone.innerHTML = DROP_ZONE_EMPTY_HTML;
+            showDropTarget();
+        });
+
+        function linkSlider(sliderId, valId, applyFn) {
+            const slider = document.getElementById(sliderId);
+            const valInput = document.getElementById(valId);
+            const label = sliderId.replace('sl-', '');
+            slider.setAttribute('aria-label', label);
+            valInput.setAttribute('aria-label', label + ' value');
+            function applyValue(value) {
+                appearanceSettings[label] = value;
+                applyFn(value);
+                renderAll();
+            }
+            slider.addEventListener('input', () => {
+                const v = parseFloat(slider.value);
+                valInput.value = v;
+                applyValue(v);
+            });
+            valInput.addEventListener('input', () => {
+                const v = Math.min(Number(slider.max), Math.max(Number(slider.min), parseFloat(valInput.value)));
+                if (isNaN(v)) return;
+                valInput.value = v;
+                slider.value = v;
+                applyValue(v);
+            });
+        }
+        linkSlider('sl-roughness', 'val-roughness', (v) => updateAllMaterials('roughness', v));
+        linkSlider('sl-metalness', 'val-metalness', (v) => updateAllMaterials('metalness', v));
+        linkSlider('sl-clearcoat', 'val-clearcoat', (v) => updateAllMaterials('clearcoat', v));
+        linkSlider('sl-ambient', 'val-ambient', (v) => { for (const p of panels) p.ambientLight.intensity = v; });
+        linkSlider('sl-directional', 'val-directional', (v) => { for (const p of panels) p.dirLight.intensity = v; });
+
+        // ── Drag & Drop (top-level) ────────────────────────────────
+        function restoreDropZoneIdle() {
+            const overlay = dropMode === 'overlay';
+            dropZone.dataset.dropLabel = overlay ? 'Overlay in a new panel' : 'Open in new panels';
+            dropZone.setAttribute('aria-label', overlay ? 'Choose PLY, STL, or OBJ files to overlay in a new panel' : 'Choose PLY, STL, or OBJ files to open in new panels');
+            if (panels.length > 0) {
+                dropZone.textContent = '';
+            } else {
+                dropZone.innerHTML = DROP_ZONE_EMPTY_HTML;
+            }
+        }
+
+        dropModeBtn.addEventListener('click', () => {
+            dropMode = dropMode === 'side-by-side' ? 'overlay' : 'side-by-side';
+            dropModeBtn.dataset.mode = dropMode;
+            dropModeBtn.setAttribute('aria-pressed', String(dropMode === 'overlay'));
+            updateControlIcon(dropModeBtn, dropMode, dropMode === 'overlay' ? 'Overlay · Click for Split mode' : 'Split · Click for Overlay mode');
+            showDropTarget();
+            restoreDropZoneIdle();
+        });
+
+        function isFileDrag(event) {
+            return Array.from(event.dataTransfer?.types || []).includes('Files');
+        }
+
+        function getDropTarget(element) {
+            if (dropMode === 'overlay') {
+                const panel = panels.find(panel => panel.viewerDiv.contains(element));
+                if (panel) return panel.viewerDiv;
+            }
+            return dropZone;
+        }
+
+        function showDropTarget(target = null) {
+            const newPanelDrop = target === dropZone && panels.length > 0;
+            dropZone.classList.toggle('hover', target === dropZone && panels.length === 0);
+            document.body.classList.toggle('new-panel-drop', newPanelDrop);
+            if (newPanelDrop) {
+                document.body.dataset.dropLabel = dropZone.dataset.dropLabel;
+                document.body.style.setProperty('--drop-top', `${viewersContainer.getBoundingClientRect().top}px`);
+            }
+            for (const panel of panels) panel.viewerDiv.classList.toggle('drop-hover', target === panel.viewerDiv);
+        }
+
+        document.body.addEventListener('dragover', (event) => {
+            if (!isFileDrag(event)) return;
+            event.preventDefault();
+            clearTimeout(dragTimer);
+            const target = isLoading ? null : getDropTarget(event.target);
+            event.dataTransfer.dropEffect = target ? 'copy' : 'none';
+            showDropTarget(target);
+        });
+
+        document.body.addEventListener('dragleave', (event) => {
+            if (!isFileDrag(event)) return;
+            clearTimeout(dragTimer);
+            dragTimer = setTimeout(() => showDropTarget(), 100);
+        });
+
+        document.body.addEventListener('dragend', () => {
+            clearTimeout(dragTimer);
+            showDropTarget();
+        });
+
+        async function importFiles(files, panel = null) {
+            if (!files.length) throw new Error('Please choose PLY, STL, or OBJ files.');
+            if (dropMode === 'overlay') {
+                if (panel) {
+                    await loadFilesIntoPanel(panel, files);
+                } else {
+                    await addFileGroups([{ name: files[0].name, files }]);
+                }
+            } else {
+                await addFileGroups(files.map(file => ({ name: file.name, files: [file] })));
+            }
+        }
+
+        async function addFileGroups(newGroups) {
+
+            if (newGroups.length === 0) {
+                throw new Error("Please choose PLY, STL, or OBJ files.");
+            }
+
+            newGroups.sort((a, b) => a.name.localeCompare(b.name));
+
+            const MAX_PANELS = 8;
+            const totalAfter = panels.length + newGroups.length;
+            if (totalAfter > MAX_PANELS) {
+                throw new Error(`You can open up to ${MAX_PANELS} panels at a time. Reset the viewer before opening more.`);
+            }
+
+            // Hide the empty upload area so models use the full viewer space.
+            dropZone.classList.remove('empty');
+            viewersContainer.style.display = '';
+
+            // Create all viewer divs first so flex layout settles
+            const newViewerDivs = newGroups.map((group) => {
+                const viewerDiv = document.createElement('div');
+                viewerDiv.className = 'viewer';
+                const labelDiv = document.createElement('div');
+                labelDiv.className = 'label';
+                viewerDiv.appendChild(labelDiv);
+                viewersContainer.appendChild(viewerDiv);
+                return viewerDiv;
+            });
+
+            // Initialize scenes/renderers after layout is stable
+            for (const [i, group] of newGroups.entries()) {
+                let panel;
+                try {
+                    panel = initPanel(newViewerDivs[i]);
+                } catch (error) {
+                    for (const div of newViewerDivs.slice(i)) div.remove();
+                    if (!panels.length) {
+                        dropZone.classList.add('empty');
+                        viewersContainer.style.display = 'none';
+                    }
+                    throw new Error('Unable to create a 3D view. Please try a browser that supports WebGL.');
+                }
+                panel.name = group.name;
+                await loadFilesIntoPanel(panel, group.files);
+            }
+
+            restoreDropZoneIdle();
+        }
+
+        document.body.addEventListener('drop', (event) => {
+            if (!isFileDrag(event)) return;
+            event.preventDefault();
+            clearTimeout(dragTimer);
+            showDropTarget();
+            if (isLoading) return;
+            const target = getDropTarget(event.target);
+            const panel = panels.find(panel => panel.viewerDiv === target);
+            runImport(async () => {
+                dropZone.innerText = 'Scanning...';
+                const { looseFiles, dirGroups } = await collectFilesFromDrop(event.dataTransfer.items);
+                await importFiles([...looseFiles, ...dirGroups.flatMap(group => group.files)], panel);
+            });
+        });
+
+        // ── Panel Setup ────────────────────────────────────────────
+        function initPanel(viewerDiv) {
+            const folderIndex = panels.length;
+            const labelDiv = viewerDiv.querySelector('.label');
+
+            const fileListDiv = document.createElement('div');
+            fileListDiv.className = 'file-list';
+            fileListDiv.addEventListener('pointerdown', (e) => e.stopPropagation());
+            fileListDiv.addEventListener('wheel', (e) => e.stopPropagation());
+            viewerDiv.appendChild(fileListDiv);
+
+            const scene = new THREE.Scene();
+            scene.background = new THREE.Color(isDarkBg ? 0x171717 : 0xffffff);
+
+            const ambientLight = new THREE.AmbientLight(0xffffff, appearanceSettings.ambient);
+            scene.add(ambientLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, appearanceSettings.directional);
+            dirLight.position.set(0, 0, 1);
+
+            const w = viewerDiv.clientWidth || 1;
+            const h = viewerDiv.clientHeight || 1;
+
+            const camera = createCamera(w / h);
+            camera.position.set(0, 0, 5);
+            camera.add(dirLight);
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+            // Keep front-facing surfaces visible against a white background in orthographic view.
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.setSize(w, h);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.domElement.addEventListener('webglcontextlost', (e) => {
+                e.preventDefault();
+                console.warn(`WebGL context lost on panel ${folderIndex}. Too many panels open.`);
+            });
+            viewerDiv.appendChild(renderer.domElement);
+            viewerResizeObserver.observe(viewerDiv);
+
+            const controls = new OrbitControls(camera, renderer.domElement);
+            controls.rotateSpeed = 1.0;
+            controls.zoomSpeed = 5.0;
+            controls.panSpeed = 0.3;
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.15;
+
+            renderer.domElement.addEventListener('pointerdown', () => { lastActiveIndex = folderIndex; });
+
+            controls.addEventListener('change', () => {
+                if (!isSyncEnabled || syncingFrom !== -1) return;
+                syncingFrom = folderIndex;
+                const sourceCamera = panel.camera;
+                for (let j = 0; j < panels.length; j++) {
+                    if (j !== folderIndex) {
+                        const scale = panels[j].viewScale / panels[folderIndex].viewScale;
+                        panels[j].camera.position.copy(sourceCamera.position).multiplyScalar(scale);
+                        panels[j].camera.quaternion.copy(sourceCamera.quaternion);
+                        panels[j].camera.zoom = sourceCamera.zoom;
+                        panels[j].controls.target.copy(controls.target).multiplyScalar(scale);
+                        if (sourceCamera.isOrthographicCamera) {
+                            const halfHeight = (sourceCamera.top - sourceCamera.bottom) / 2 * scale;
+                            const aspect = (panels[j].viewerDiv.clientWidth || 1) / (panels[j].viewerDiv.clientHeight || 1);
+                            setOrthographicFrustum(panels[j].camera, halfHeight, aspect);
+                            updateZoomLimits(panels[j].camera, panels[j].controls);
+                        }
+                        panels[j].camera.updateProjectionMatrix();
+                        panels[j].controls.update();
+                    }
+                }
+                syncingFrom = -1;
+            });
+
+            const group = new THREE.Group();
+            scene.add(camera);
+            scene.add(group);
+
+            const panel = {
+                viewerDiv, labelDiv, fileListDiv, scene, camera, renderer, controls,
+                group, ambientLight, dirLight, fileCount: 0, normalOverlays: [], viewScale: 1
+            };
+            panels.push(panel);
+
+            return panel;
+        }
+
+        // ── File Loading into Panel ────────────────────────────────
+        function createFileItemUI(fileName) {
+            const fileItem = document.createElement('div');
+            fileItem.className = 'file-item';
+
+            const fileNameSpan = document.createElement('div');
+            fileNameSpan.className = 'file-name';
+            fileNameSpan.innerText = `${fileName}`;
+            fileNameSpan.title = fileName;
+
+            const slider = document.createElement('input');
+            slider.type = 'range';
+            slider.className = 'file-slider';
+            slider.min = '0'; slider.max = '1'; slider.step = '0.01'; slider.value = '1';
+
+            const eyeIcon = document.createElement('button');
+            eyeIcon.type = 'button';
+            eyeIcon.className = 'icon-toggle';
+            eyeIcon.innerHTML = svgEyeOpen;
+            eyeIcon.title = 'Show / Hide';
+
+            const wireIcon = document.createElement('button');
+            wireIcon.type = 'button';
+            wireIcon.className = 'icon-toggle off';
+            wireIcon.innerHTML = svgWire;
+            wireIcon.title = 'Show wireframe';
+            wireIcon.setAttribute('aria-label', 'Wireframe');
+            wireIcon.setAttribute('aria-pressed', 'false');
+
+            const normalIcon = document.createElement('button');
+            normalIcon.type = 'button';
+            normalIcon.className = 'icon-toggle off';
+            normalIcon.innerHTML = svgNormal;
+            normalIcon.title = 'Normals ON / OFF';
+            normalIcon.setAttribute('aria-pressed', 'false');
+
+            fileItem.appendChild(fileNameSpan);
+            fileItem.appendChild(slider);
+            fileItem.appendChild(eyeIcon);
+            fileItem.appendChild(wireIcon);
+            fileItem.appendChild(normalIcon);
+
+            return { fileItem, fileNameSpan, slider, eyeIcon, wireIcon, normalIcon };
+        }
+
+        function setupFileControls(objectToAdd, parsed, ui, panel) {
+            const scene = panel.scene;
+            const { slider, eyeIcon, wireIcon, normalIcon } = ui;
+            // Capture only the original meshes, before adding wireframe geometry.
+            const meshes = [];
+            objectToAdd.traverse(child => { if (child.isMesh && child.geometry) meshes.push(child); });
+
+            // Wireframe overlay (mesh only)
+            const wireGroup = new THREE.Group();
+            wireGroup.visible = false;
+            if (!parsed.isPointCloud) {
+                objectToAdd.traverse((child) => {
+                    if (child.isMesh && child.geometry) {
+                        const wireMat = new THREE.MeshBasicMaterial({
+                            color: 0x000000, wireframe: true, transparent: true, opacity: 0.3,
+                            depthTest: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
+                        });
+                        const wireMesh = new THREE.Mesh(child.geometry, wireMat);
+                        wireMesh.position.copy(child.position);
+                        wireMesh.rotation.copy(child.rotation);
+                        wireMesh.scale.copy(child.scale);
+                        wireGroup.add(wireMesh);
+                    }
+                });
+                objectToAdd.add(wireGroup);
+            }
+
+            // Allocate normal lines only when requested.
+            let normalOverlay;
+            if (!parsed.isPointCloud) {
+                normalOverlay = { object: objectToAdd, meshes, scene, button: normalIcon, visible: false, helpers: [], mode: normalMode };
+                panel.normalOverlays.push(normalOverlay);
+                refreshNormalOverlay(normalOverlay);
+            } else {
+                normalIcon.title = 'Normal display requires a mesh';
+                normalIcon.setAttribute('aria-label', normalIcon.title);
+            }
+
+            // Visibility toggle
+            eyeIcon.addEventListener('click', () => {
+                objectToAdd.visible = !objectToAdd.visible;
+                eyeIcon.innerHTML = objectToAdd.visible ? svgEyeOpen : svgEyeClosed;
+                eyeIcon.classList.toggle('off', !objectToAdd.visible);
+                slider.disabled = !objectToAdd.visible;
+                slider.style.opacity = objectToAdd.visible ? '1' : '0.3';
+                if (normalOverlay) refreshNormalOverlay(normalOverlay);
+                renderAll();
+            });
+
+            // Wireframe toggle
+            let isWireframe = false;
+            wireIcon.addEventListener('click', () => {
+                if (parsed.isPointCloud) return;
+                isWireframe = !isWireframe;
+                wireGroup.visible = isWireframe;
+                wireIcon.classList.toggle('off', !isWireframe);
+                wireIcon.title = isWireframe ? 'Hide wireframe' : 'Show wireframe';
+                wireIcon.setAttribute('aria-pressed', String(isWireframe));
+                renderAll();
+            });
+
+            // Normal toggle
+            normalIcon.addEventListener('click', () => {
+                if (!normalOverlay) return;
+                normalOverlay.visible = !normalOverlay.visible;
+                refreshNormalOverlay(normalOverlay);
+                renderAll();
+            });
+
+            wireIcon.disabled = parsed.isPointCloud;
+            if (parsed.isPointCloud) wireIcon.title = 'Wireframe requires a mesh';
+            normalIcon.disabled = parsed.isPointCloud;
+            slider.setAttribute('aria-label', 'Opacity');
+            // Slider: point size (point cloud) or opacity (mesh)
+            if (parsed.isPointCloud) {
+                slider.min = '1'; slider.max = '12'; slider.step = '0.5'; slider.value = '3';
+                slider.title = 'Point Size';
+                slider.setAttribute('aria-label', 'Point size');
+                slider.addEventListener('input', (e) => {
+                    objectToAdd.material.size = parseFloat(e.target.value);
+                    objectToAdd.material.needsUpdate = true;
+                    renderAll();
+                });
+            } else {
+                slider.addEventListener('input', (e) => {
+                    setOpacityRecursive(objectToAdd, parseFloat(e.target.value));
+                    renderAll();
+                });
+            }
+        }
+
+        function fitCameraToGroup(panel) {
+            const { group, camera, controls } = panel;
+            group.position.set(0, 0, 0);
+            group.updateMatrixWorld(true);
+            const box = new THREE.Box3().setFromObject(group);
+            const center = new THREE.Vector3();
+            box.getCenter(center);
+            group.position.set(-center.x, -center.y, -center.z);
+
+            const size = new THREE.Vector3();
+            box.getSize(size);
+            const radius = size.length() / 2 || 1;
+            const aspect = (panel.viewerDiv.clientWidth || 1) / (panel.viewerDiv.clientHeight || 1);
+            const verticalFov = THREE.MathUtils.degToRad(CAMERA_FOV) / 2;
+            const horizontalFov = Math.atan(CAMERA_TAN_HALF_FOV * aspect);
+            const distance = radius / Math.sin(Math.min(verticalFov, horizontalFov)) * 1.15;
+            camera.near = Math.max(radius / 10000, 0.0000001);
+            camera.far = distance + radius * 100;
+            camera.zoom = 1;
+            if (camera.isOrthographicCamera) {
+                setOrthographicFrustum(camera, distance * CAMERA_TAN_HALF_FOV, aspect);
+            } else {
+                camera.aspect = aspect;
+            }
+            camera.updateProjectionMatrix();
+            camera.position.set(0, 0, distance);
+            controls.minDistance = radius / 100;
+            controls.maxDistance = distance + radius * 20;
+            updateZoomLimits(camera, controls);
+            controls.target.set(0, 0, 0);
+            const previousSync = syncingFrom;
+            syncingFrom = -2;
+            controls.update();
+            syncingFrom = previousSync;
+            return distance;
+        }
+
+        function updatePanelLabel(panel) {
+            if (panel.fileCount === 0) {
+                panel.labelDiv.innerText = 'Unable to open file';
+            } else if (panel.fileCount === 1) {
+                panel.labelDiv.innerText = `${panel.name}`;
+            } else {
+                panel.labelDiv.innerText = `Files (${panel.fileCount})`;
+            }
+        }
+
+        async function loadFilesIntoPanel(panel, files) {
+            const { fileListDiv, group } = panel;
+            for (const file of files) {
+                const colorIndex = panel.fileCount;
+                const ext = getExt(file.name);
+                const ui = createFileItemUI(file.name);
+                fileListDiv.appendChild(ui.fileItem);
+                try {
+                    const rawData = ext === 'obj' ? await file.text() : await file.arrayBuffer();
+                    const parsed = load3DObject(ext, rawData);
+                    const obj = parsed.object;
+                    const baseColor = PALETTE[colorIndex % PALETTE.length];
+
+                    if (parsed.isPointCloud) {
+                        obj.material = makePointMaterial(
+                            parsed.useVertexColors ? 0xffffff : 0x777777, parsed.useVertexColors
+                        );
+                    } else {
+                        setMaterialRecursive(obj, makeMaterial(
+                            parsed.useVertexColors ? 0xffffff : baseColor, parsed.useVertexColors
+                        ));
+                        obj.traverse((child) => { if (child.isMesh) allMeshes.push(child); });
+                    }
+                    group.add(obj);
+                    setupFileControls(obj, parsed, ui, panel);
+                    panel.fileCount++;
+                } catch (error) {
+                    ui.fileNameSpan.innerText = `Failed: ${file.name}`;
+                    ui.fileNameSpan.title = error.message;
+                    for (const control of [ui.slider, ui.eyeIcon, ui.wireIcon, ui.normalIcon]) control.disabled = true;
+                    showStatus(`${file.name}: ${error.message || 'Unable to read the file.'}`, true);
+                }
+            }
+            if (group.children.length) {
+                panel.viewScale = fitCameraToGroup(panel);
+                group.updateMatrixWorld(true);
+                for (const overlay of panel.normalOverlays) refreshNormalOverlay(overlay);
+            }
+            updatePanelLabel(panel);
+            renderAll();
+        }
+    </script>
+</body>
+</html>
