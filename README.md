@@ -1,6 +1,6 @@
 # 3D Viewer
 
-A minimal viewer for PLY, STL, and OBJ files, right in your browser.
+A 3D viewer for PLY, STL, and OBJ files, right in your browser.
 
 **[Open viewer](https://prinwinter.github.io/3d-viewer/)**
 
