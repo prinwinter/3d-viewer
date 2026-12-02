@@ -1,8 +1,8 @@
 # 3D Viewer
 
-A 3D viewer for PLY, STL, and OBJ files, right in your browser.
+Browser-based 3D viewer
 
-**[Open viewer](https://prinwinter.github.io/3d-viewer/)**
+**[App](https://prinwinter.github.io/3d-viewer/)**
 
 ![Sphere and torus samples displayed side by side in 3D Viewer](docs/preview.png)
 
